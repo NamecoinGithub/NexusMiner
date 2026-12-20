@@ -4,6 +4,9 @@
 #include "network/connection.hpp"
 #include "config/config.hpp"
 #include "worker/worker.hpp"
+#ifdef PRIME_ENABLED
+#include "cpu/prime/prime_mining_engine.hpp"
+#endif
 
 #include <asio/io_context.hpp>
 #include <spdlog/sinks/null_sink.h>
@@ -14,6 +17,13 @@
 #include <chrono>
 #include <memory>
 #include <stdexcept>
+#ifdef __linux__
+#include <filesystem>
+#include <sched.h>
+#include <sys/resource.h>
+#include <thread>
+#include <unordered_set>
+#endif
 
 namespace nexusminer {
 class DeadWorker final : public Worker {
@@ -43,6 +53,14 @@ struct Worker_manager_recovery_test_access {
     static size_t workers(const Worker_manager& manager) {
         return manager.m_workers.size();
     }
+#ifdef PRIME_ENABLED
+    static void create_workers(Worker_manager& manager) {
+        manager.create_workers();
+    }
+    static std::shared_ptr<cpu::PrimeMiningEngine> prime_engine(Worker_manager& manager) {
+        return manager.m_prime_engine;
+    }
+#endif
     static void stop_workers(Worker_manager& manager) {
         manager.mark_recovery_initiated("replacement_worker_test");
         manager.stop_all_workers();
@@ -348,6 +366,81 @@ void test_pending_submit_expiry(config::Config& config)
     assert(!Worker_manager_recovery_test_access::has_pending_submit(*manager));
 }
 
+#ifdef PRIME_ENABLED
+void test_prime_engine_after_unsupported_worker(const std::shared_ptr<spdlog::logger>& logger)
+{
+    auto io = std::make_shared<asio::io_context>();
+    config::Config config(logger);
+    config.set_mining_mode(config::Mining_mode::PRIME);
+    config.set_miner_falcon_pubkey("00");
+    config.set_miner_falcon_privkey("00");
+
+#ifdef __linux__
+    const int parent_priority = getpriority(PRIO_PROCESS, 0);
+    std::unordered_set<int> existing_threads;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task"))
+        existing_threads.insert(std::stoi(entry.path().filename().string()));
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    int selected_cpu = -1;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0)
+        for (int i = 0; i < 64; ++i)
+            if (CPU_ISSET(i, &allowed)) { selected_cpu = i; break; }
+#endif
+
+    config::Worker_config fpga;
+    fpga.m_mode = config::Worker_mode::FPGA;
+    fpga.m_worker_mode = config::Worker_config_fpga{};
+    config.get_worker_config().push_back(fpga);
+
+    config::Worker_config cpu;
+    cpu.m_id = "cpu0";
+    cpu.m_mode = config::Worker_mode::CPU;
+    config::Worker_config_cpu cpu_settings;
+    cpu_settings.m_engine_mode = "engine";
+    cpu_settings.m_priority_level = 0;
+#ifdef __linux__
+    if (selected_cpu >= 0)
+        cpu_settings.m_affinity_mask = std::uint64_t{1} << selected_cpu;
+#endif
+    cpu.m_worker_mode = cpu_settings;
+    config.get_worker_config().push_back(cpu);
+
+    auto manager = std::make_shared<Worker_manager>(
+        io, config, std::make_shared<chrono::Timer_factory>(io), nullptr);
+    Worker_manager_recovery_test_access::create_workers(*manager);
+    auto engine = Worker_manager_recovery_test_access::prime_engine(*manager);
+    assert(engine);
+    assert(engine->pool_thread_count() == 1);
+    assert(engine->registered_worker_count() == 1);
+#ifdef __linux__
+    if (parent_priority <= 10) {
+        bool configured_thread_found = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!configured_thread_found && std::chrono::steady_clock::now() < deadline) {
+            for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task")) {
+                const int tid = std::stoi(entry.path().filename().string());
+                if (existing_threads.count(tid) || getpriority(PRIO_PROCESS, tid) != 10)
+                    continue;
+                cpu_set_t actual;
+                CPU_ZERO(&actual);
+                configured_thread_found = selected_cpu < 0 ||
+                    (sched_getaffinity(tid, sizeof(actual), &actual) == 0 &&
+                     CPU_COUNT(&actual) == 1 && CPU_ISSET(selected_cpu, &actual));
+                if (configured_thread_found)
+                    break;
+            }
+            if (!configured_thread_found)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        assert(configured_thread_found);
+    }
+#endif
+    engine.reset();
+    manager->stop();
+}
+#endif
+
 int main()
 {
     // Verify core recovery FSM invariants used by this startup regression test:
@@ -362,6 +455,10 @@ int main()
     auto logger = std::make_shared<spdlog::logger>("logger", sink);
     spdlog::register_logger(logger);
     spdlog::set_default_logger(logger);
+
+#ifdef PRIME_ENABLED
+    test_prime_engine_after_unsupported_worker(logger);
+#endif
 
     // Create isolated runtime/config state for startup and recovery exercises.
     auto io = std::make_shared<asio::io_context>();

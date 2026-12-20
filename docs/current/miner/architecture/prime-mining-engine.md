@@ -1,10 +1,9 @@
 # PrimeMiningEngine — Architecture & Lifecycle (Stones 4–7)
 
 > **Status:** Stone 7 wires the engine into production. `engine_mode = "engine"`
-> in `[cpu]` activates this architecture; `engine_mode = "workers"` (default
-> for at least one release after Stone 7) keeps the legacy per-worker mining
-> path. Both paths coexist; the legacy path is retired in Stone 8 once the
-> engine has soaked.
+> in `[cpu]` activates this architecture. Current CPU Prime templates select
+> it explicitly; `engine_mode = "workers"` remains the fallback when omitted
+> and keeps the legacy per-worker mining path.
 
 ---
 
@@ -82,8 +81,8 @@ three:
                 │   │   ┌──────────┴──────────┐      │     │
                 │   │   │  N pool sieve       │      │     │
                 │   │   │  threads (== TOML   │      │     │
-                │   │   │  [workers] count;   │      │     │
-                │   │   │  auto-cap 32). Each │      │     │
+                │   │   │  [workers] count).  │      │     │
+                │   │   │  Each thread        │      │     │
                 │   │   │  owns its own Sieve.│      │     │
                 │   │   └──────────┬──────────┘      │     │
                 │   │              │ on_found        │     │
@@ -209,7 +208,9 @@ Under `engine_mode == "engine"` the Worker_prime constructor:
 * **`is_running()`** returns `false` if not yet bound, `false` if the bound
   engine has been destroyed (weak_ptr expired — happens during teardown
   per the engine-before-workers ordering rule below), and otherwise
-  `engine->pool_threads_running() > 0`. The pool-thread check surfaces
+  `engine->pool_threads_running() > 0`. This count includes launched threads
+  still starting, so an immediate template is not rejected before scheduling.
+  The pool-thread check surfaces
   Stone 6's `pool_threads_crashed` counter through the per-worker stats
   display: if every pool sieve thread crashes, the channel goes silent
   and the printer correctly reports "0 workers running" instead of
@@ -511,20 +512,23 @@ per-thread attribution would defeat the cooperative-cursor design.
 ## 8. Configuration surface (TOML)
 
 ```toml
+[workers]
+count = 8                # cooperative sieve-thread count in engine mode
+
 [cpu]
-threads     = N         # under engine mode this is the cooperative pool
-                        # sieve-thread count (one Sieve per pool thread);
-                        # i.e. count keeps its historic "this many cores
-                        # busy mining" meaning under both modes.
-engine_mode = "engine"   # activates this architecture
-                         # default: "workers" (legacy path; both coexist
-                         # for at least one release after Stone 7)
+threads = 1
+engine_mode = "engine"   # activates this architecture; omitted defaults to "workers"
 ```
 
 * `engine_pool_threads` is **not** a separate TOML knob — `[workers] count`
   IS the pool-thread count under engine mode. Stone 8 may add an explicit
   override knob if operators want pool-size decoupled from stats-shell
   count, but the default makes `count` mean what it always meant.
+* On Windows and Linux each pool thread attempts to apply its worker's priority
+  and explicit JSON `affinity_mask`. Elevated priority may require privileges.
+  The miner does not support these controls on macOS. Automatic
+  `hyperthreading` and `efficiency_cores` filtering is not supported by the
+  engine; on Windows and Linux use OS affinity to select specific cores.
 * The factory `make_segment_allocator_for_engine_mode("engine", ...)` still
   returns the legacy `Per_worker_segment_allocator` (vestigial under engine
   mode — Worker_prime never calls `next_segment_start()`). Stone 8 cleanup

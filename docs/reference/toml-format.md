@@ -90,12 +90,22 @@ hardware = "cpu"               # "cpu" (default) or "gpu"
 CPU worker settings:
 ```toml
 [cpu]
+engine_mode = "engine"         # Cooperative CPU Prime backend
 threads = 1                    # Threads per worker (default: 1)
-efficiency_cores = true        # Use E-cores on hybrid CPUs (default: true)
+efficiency_cores = true        # Legacy CPU filtering (default: true); ignored by engine
 priority = 2                   # Thread priority: 0=low, 1=below_normal, 2=normal, 3=above_normal, 4=high
-hyperthreading = true          # Use hyperthreading/SMT (default: true)
+hyperthreading = true          # Legacy CPU filtering (default: true); ignored by engine
 ```
 
+`engine_mode` applies only to CPU Prime: `"engine"` uses `[workers] count`
+cooperative sieve threads, while `"workers"` selects the legacy backend and
+remains the fallback when omitted. CPU Hash and GPU backends are unaffected.
+On Windows and Linux, the engine attempts to apply `priority` to each sieve
+thread; elevated priority may require OS privileges. The miner does not support
+priority or affinity controls on macOS. The engine ignores `efficiency_cores`
+and `hyperthreading`; on Windows and Linux use OS CPU affinity to restrict
+cores. Legacy automatic filtering is heuristic and does not guarantee P-core
+or physical-core selection.
 `power_limit_percent` and `target_hashrate` are parsed but not enforced by
 the current workers.
 
@@ -151,9 +161,7 @@ ip = "192.168.1.100"      # Remote node IP
 port = 8323
 
 [network]
-local_ip = "0.0.0.0"      # Bind to all interfaces
-                          # For localhost: use 127.0.0.1
-                          # Or use "auto" to select the local bind address
+local_ip = "0.0.0.0"      # Let the OS select the local interface, including for VPNs
 ```
 
 Use a trusted encrypted tunnel for production remote mining. See the

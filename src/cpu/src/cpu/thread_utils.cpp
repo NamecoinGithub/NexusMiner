@@ -72,7 +72,7 @@ bool set_thread_priority(std::uint8_t level)
         default: nice_value = 0; break;
     }
     
-    // setpriority requires root for negative values, so we'll try but not fail
+    // Elevated priority may require additional privileges.
     if (setpriority(PRIO_PROCESS, 0, nice_value) == 0)
     {
         if (s_logger) s_logger->debug("Set thread priority to level {} (nice={})", level, nice_value);
@@ -80,11 +80,10 @@ bool set_thread_priority(std::uint8_t level)
     }
     else
     {
-        // Don't fail on EPERM (permission denied) for negative nice values
-        if (errno == EPERM && nice_value < 0)
+        if ((errno == EPERM || errno == EACCES) && nice_value < 0)
         {
-            if (s_logger) s_logger->warn("Cannot set elevated priority (requires root), continuing with default priority");
-            return true;  // Continue without error
+            if (s_logger) s_logger->warn("Cannot set elevated priority; continuing with inherited priority");
+            return false;
         }
         if (s_logger) s_logger->warn("Failed to set thread priority: {}", strerror(errno));
         return false;

@@ -851,7 +851,7 @@ bool Worker_prime::is_running() const
 	if (m_engine_mode == "engine")
 	{
 		// Engine-mode "running" = bound to a live engine AND that engine
-		// has at least one pool sieve thread alive.  Stone 6 added the
+		// has at least one pool sieve thread launched or alive. Stone 6 added the
 		// pool_threads_crashed counter for fault visibility; this hook
 		// surfaces it through the per-worker stats display.  Without
 		// this, if every pool thread crashed the channel would be

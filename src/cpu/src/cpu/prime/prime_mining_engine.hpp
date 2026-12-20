@@ -56,6 +56,12 @@ class Sieve;         // forward decl — per-pool-thread sieve owner (Stone 6.8 
 // ─────────────────────────────────────────────────────────────────────────────
 struct Engine_config
 {
+    struct Pool_thread_settings
+    {
+        std::uint8_t priority{2};
+        std::uint64_t affinity_mask{0};
+    };
+
     // Cooperative segment length handed out by Shared_segment_allocator —
     // typically Sieve::get_segment_size().  Constant for the engine's
     // lifetime.
@@ -80,6 +86,10 @@ struct Engine_config
     //   * non-zero: honored as-is; values exceeding hardware concurrency
     //     produce a warning at construction.
     std::uint32_t pool_threads{0};
+
+    // One entry per pool thread, in worker order. Empty leaves scheduling
+    // unchanged for callers that do not supply worker settings.
+    std::vector<Pool_thread_settings> pool_thread_settings;
 
     // Stone 6 — io_context for found-block dispatch.  Pool threads MUST NEVER
     // call on_found directly; instead they asio::post(*io_context, ...) so
@@ -132,6 +142,13 @@ struct Engine_config
     // publisher can rotate base_hash, producing zero discards and a flaky
     // failure.  Production callers must leave this at zero.
     std::chrono::microseconds simulated_segment_latency{0};
+
+    // Called on the pool thread after applying its scheduling settings.
+    std::function<void(std::uint32_t)> test_pool_thread_started;
+
+    // Test seams for delayed entry and constructor failure after thread launches.
+    std::function<void(std::uint32_t)> test_pool_thread_entering;
+    std::function<void(std::uint32_t)> test_after_thread_launch;
 };
 
 class PrimeMiningEngine
@@ -148,8 +165,8 @@ public:
     PrimeMiningEngine(Engine_config cfg,
                       std::shared_ptr<WorkerTemplateFeed> feed);
 
-    // Joins the consumer thread cleanly.  Sets shutdown, wakes the feed CV,
-    // joins.  Safe to call on a never-started engine (constructor failed).
+    // Sets shutdown, wakes waiters, and joins all engine threads. Partial
+    // constructor startup is cleaned up before the exception is rethrown.
     ~PrimeMiningEngine();
 
     PrimeMiningEngine(const PrimeMiningEngine&) = delete;
@@ -209,6 +226,7 @@ public:
     {
         return m_candidates_dispatched.load(std::memory_order_relaxed);
     }
+    // Includes launched threads that have not yet entered run_pool_thread().
     std::uint64_t pool_threads_running() const
     {
         return m_pool_threads_running.load(std::memory_order_relaxed);
@@ -326,6 +344,7 @@ public:
                                                     std::chrono::milliseconds timeout);
 
 private:
+    void stop_threads();
     void run_consumer();
     void run_pool_thread(std::uint32_t pool_index);
     static std::uint32_t resolve_pool_thread_count(std::uint32_t configured,
@@ -362,6 +381,7 @@ private:
     std::atomic<std::uint64_t>             m_segments_discarded_epoch_changed{0};
     std::atomic<std::uint64_t>             m_segments_skipped_consumed{0};
     std::atomic<std::uint64_t>             m_candidates_dispatched{0};
+    // Includes launched threads that have not yet entered run_pool_thread().
     std::atomic<std::uint64_t>             m_pool_threads_running{0};
     std::atomic<std::uint64_t>             m_pool_threads_crashed{0};
 

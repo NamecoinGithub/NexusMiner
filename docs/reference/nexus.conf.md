@@ -316,7 +316,8 @@ selects GPU workers unless a later `[workers] hardware` overrides it.
 ### `[cpu] threads`
 **Type:** Integer  
 **Default:** 1  
-**Description:** Number of threads per CPU worker.
+**Description:** Number of threads per CPU worker. For the cooperative CPU
+Prime engine, `[workers] count` sets the sieve pool size instead.
 
 **Recommendations:**
 - **Single-threaded (1):** Best for most CPUs
@@ -330,14 +331,31 @@ threads = 1
 
 ---
 
+### `[cpu] engine_mode`
+**Type:** String
+**Default when omitted:** `"workers"`
+
+For CPU Prime only, `"engine"` selects the cooperative PrimeMiningEngine;
+`"workers"` selects the legacy independent-worker backend. The CPU Prime
+starter profiles explicitly select `"engine"`, with `[workers] count` sieve
+threads. This setting does not select or change a GPU or CPU Hash backend.
+Look for `PrimeMiningEngine wired` in the startup log.
+
+```toml
+[cpu]
+engine_mode = "engine"
+```
+
+---
+
 ### `[cpu] efficiency_cores`
 **Type:** Boolean  
 **Default:** `true`  
-**Description:** Use efficiency (E) cores on hybrid CPUs (Intel 12th gen+).
-
-**Recommendations:**
-- **true:** Use all cores (P+E) - maximum hashrate
-- **false:** Use only P-cores - better power efficiency
+**Description:** Controls automatic E-core filtering in the legacy CPU
+workers. Detection uses heuristics and does not guarantee P-core selection.
+The CPU Prime engine ignores this setting. On Windows and Linux, use OS CPU
+affinity or `affinity_mask` in a JSON CPU worker to select specific cores.
+The miner does not support affinity controls on macOS.
 
 **Example:**
 ```toml
@@ -430,7 +448,9 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 **Type:** Integer  
 **Valid Range:** 0-4  
 **Default:** 2  
-**Description:** Thread priority level.
+**Description:** Thread priority level, including CPU Prime engine sieve
+threads on Windows and Linux. Elevated priority may require OS privileges.
+The miner does not support priority control on macOS.
 
 **Levels:**
 - 0: Lowest
@@ -464,7 +484,11 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 #### `hyperthreading`
 **Type:** Boolean  
 **Default:** `true`  
-**Description:** Enable/disable SMT (Simultaneous Multithreading).
+**Description:** Controls automatic SMT filtering in the legacy CPU workers.
+Detection uses heuristics and does not guarantee physical-core selection.
+The CPU Prime engine ignores this setting. On Windows and Linux, use OS CPU
+affinity or `affinity_mask` in a JSON CPU worker to select specific cores.
+The miner does not support affinity controls on macOS.
 
 **Example:**
 ```json
@@ -488,19 +512,19 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 **Description:** Local IP address to bind the miner's outbound socket to.
 
 **Values:**
-- `"127.0.0.1"`: Bind to localhost only — **use this for same-machine node**
-- `"0.0.0.0"`: Bind to all interfaces — **use this for remote or VPN nodes** (default)
+- `"127.0.0.1"`: Restrict the source address to localhost.
+- `"0.0.0.0"`: Let the OS choose the source interface for local, remote, or VPN nodes (default).
 - `"auto"`: Bind to `127.0.0.1` for localhost nodes, otherwise bind to
   `0.0.0.0` and let the OS choose the source address; no internet DNS lookup
   is needed for this choice.
 
-> **Note:** Local starter templates explicitly use `127.0.0.1`. For a remote
-> node, use `0.0.0.0` or `auto` rather than binding to localhost.
+> **Note:** Starter templates explicitly use `0.0.0.0`. Set `[wallet] ip` to
+> the node's address; `local_ip` controls the miner's local source address.
 
 **Example (localhost mining):**
 ```toml
 [network]
-local_ip = "127.0.0.1"   # Same machine as node
+local_ip = "0.0.0.0"     # OS selects the loopback interface for a local node
 ```
 
 **Example (remote/VPN mining):**
