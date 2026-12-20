@@ -2,6 +2,7 @@
 
 #include "cpu/prime/chain_sieve.hpp"
 #include "cpu/prime_validation.hpp"
+#include "cpu/thread_utils.hpp"
 #include "worker/template_feed.hpp"
 
 #include <asio.hpp>
@@ -57,6 +58,13 @@ PrimeMiningEngine::PrimeMiningEngine(Engine_config cfg,
     // Resolve pool-thread count up front so it is observable via
     // pool_thread_count() before any pool thread has actually spawned.
     m_pool_thread_count = resolve_pool_thread_count(m_cfg.pool_threads, m_logger);
+
+    if (m_cfg.io_context && !m_cfg.pool_thread_settings.empty() &&
+        m_cfg.pool_thread_settings.size() != m_pool_thread_count)
+    {
+        throw std::invalid_argument{
+            "PrimeMiningEngine requires one scheduling configuration per pool thread"};
+    }
 
     // Session-only mode: with no io_context there is nowhere to dispatch
     // found blocks, so spawning pool threads would just sieve into a void.
@@ -564,6 +572,20 @@ void PrimeMiningEngine::run_pool_thread(std::uint32_t pool_index)
 
     try
     {
+        if (pool_index < m_cfg.pool_thread_settings.size())
+        {
+            const auto& settings = m_cfg.pool_thread_settings[pool_index];
+            if (!set_thread_priority(settings.priority) && m_logger)
+                m_logger->warn("[PrimeMiningEngine] pool[{}] failed to set priority to {}",
+                               pool_index, settings.priority);
+            if (settings.affinity_mask != 0 &&
+                !set_thread_affinity(settings.affinity_mask) && m_logger)
+                m_logger->warn("[PrimeMiningEngine] pool[{}] failed to set affinity to 0x{:016x}",
+                               pool_index, settings.affinity_mask);
+        }
+        if (m_cfg.test_pool_thread_started)
+            m_cfg.test_pool_thread_started(pool_index);
+
         // Per-thread Sieve owned in this stack frame (Option A — one Sieve
         // per pool thread).  Allocated lazily so test_skip_sieve avoids the
         // (heavy) Sieve construction entirely.

@@ -351,11 +351,10 @@ engine_mode = "engine"
 ### `[cpu] efficiency_cores`
 **Type:** Boolean  
 **Default:** `true`  
-**Description:** Use efficiency (E) cores on hybrid CPUs (Intel 12th gen+).
-
-**Recommendations:**
-- **true:** Use all cores (P+E) - maximum hashrate
-- **false:** Use only P-cores - better power efficiency
+**Description:** Controls automatic E-core filtering in the legacy CPU
+workers. Detection uses heuristics and does not guarantee P-core selection.
+The CPU Prime engine ignores this setting; use OS CPU affinity for specific
+cores, or `affinity_mask` in a JSON CPU worker.
 
 **Example:**
 ```toml
@@ -448,7 +447,8 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 **Type:** Integer  
 **Valid Range:** 0-4  
 **Default:** 2  
-**Description:** Thread priority level.
+**Description:** Thread priority level, including CPU Prime engine sieve
+threads. Elevated priority may require OS privileges.
 
 **Levels:**
 - 0: Lowest
@@ -482,7 +482,10 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 #### `hyperthreading`
 **Type:** Boolean  
 **Default:** `true`  
-**Description:** Enable/disable SMT (Simultaneous Multithreading).
+**Description:** Controls automatic SMT filtering in the legacy CPU workers.
+Detection uses heuristics and does not guarantee physical-core selection.
+The CPU Prime engine ignores this setting; use OS CPU affinity for specific
+cores, or `affinity_mask` in a JSON CPU worker.
 
 **Example:**
 ```json

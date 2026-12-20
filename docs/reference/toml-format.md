@@ -92,14 +92,18 @@ CPU worker settings:
 [cpu]
 engine_mode = "engine"         # Cooperative CPU Prime backend
 threads = 1                    # Threads per worker (default: 1)
-efficiency_cores = true        # Use E-cores on hybrid CPUs (default: true)
+efficiency_cores = true        # Legacy CPU filtering (default: true); ignored by engine
 priority = 2                   # Thread priority: 0=low, 1=below_normal, 2=normal, 3=above_normal, 4=high
-hyperthreading = true          # Use hyperthreading/SMT (default: true)
+hyperthreading = true          # Legacy CPU filtering (default: true); ignored by engine
 ```
 
 `engine_mode` applies only to CPU Prime: `"engine"` uses `[workers] count`
 cooperative sieve threads, while `"workers"` selects the legacy backend and
 remains the fallback when omitted. CPU Hash and GPU backends are unaffected.
+The engine applies `priority` to each sieve thread (elevated priority may
+require OS privileges), but ignores `efficiency_cores` and `hyperthreading`.
+Use OS CPU affinity to restrict cores. Legacy automatic filtering is heuristic
+and does not guarantee P-core or physical-core selection.
 `power_limit_percent` and `target_hashrate` are parsed but not enforced by
 the current workers.
 

@@ -56,6 +56,12 @@ class Sieve;         // forward decl — per-pool-thread sieve owner (Stone 6.8 
 // ─────────────────────────────────────────────────────────────────────────────
 struct Engine_config
 {
+    struct Pool_thread_settings
+    {
+        std::uint8_t priority{2};
+        std::uint64_t affinity_mask{0};
+    };
+
     // Cooperative segment length handed out by Shared_segment_allocator —
     // typically Sieve::get_segment_size().  Constant for the engine's
     // lifetime.
@@ -80,6 +86,10 @@ struct Engine_config
     //   * non-zero: honored as-is; values exceeding hardware concurrency
     //     produce a warning at construction.
     std::uint32_t pool_threads{0};
+
+    // One entry per pool thread, in worker order. Empty leaves scheduling
+    // unchanged for callers that do not supply worker settings.
+    std::vector<Pool_thread_settings> pool_thread_settings;
 
     // Stone 6 — io_context for found-block dispatch.  Pool threads MUST NEVER
     // call on_found directly; instead they asio::post(*io_context, ...) so
@@ -132,6 +142,9 @@ struct Engine_config
     // publisher can rotate base_hash, producing zero discards and a flaky
     // failure.  Production callers must leave this at zero.
     std::chrono::microseconds simulated_segment_latency{0};
+
+    // Called on the pool thread after applying its scheduling settings.
+    std::function<void(std::uint32_t)> test_pool_thread_started;
 };
 
 class PrimeMiningEngine

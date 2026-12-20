@@ -41,6 +41,12 @@
 #include <memory>
 #include <thread>
 
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#endif
+
 using namespace nexusminer;
 using namespace nexusminer::cpu;
 using namespace std::chrono_literals;
@@ -160,6 +166,78 @@ void test_no_template_lifecycle()
     }
     print_result("Destructor joins pool threads cleanly with no template", true);
 }
+
+void test_mismatched_pool_settings_rejected()
+{
+    Test_io_context io;
+    auto cfg = make_cfg(2, io.ctx);
+    cfg.pool_thread_settings.push_back({2, 0});
+    bool rejected = false;
+    try {
+        PrimeMiningEngine engine{cfg, std::make_shared<WorkerTemplateFeed>()};
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    print_result("Mismatched pool scheduling settings rejected", rejected);
+}
+
+#ifdef __linux__
+void test_pool_thread_scheduling()
+{
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    const bool got_affinity = pthread_getaffinity_np(pthread_self(), sizeof(allowed), &allowed) == 0;
+    int selected_cpu = -1;
+    if (got_affinity)
+        for (int i = 0; i < 64; ++i)
+            if (CPU_ISSET(i, &allowed)) { selected_cpu = i; break; }
+
+    const int parent_priority = getpriority(PRIO_PROCESS, 0);
+    std::atomic<int> observed_priority[2]{{-100}, {-100}};
+    std::atomic<bool> observed_affinity{false};
+    std::atomic<int> started{0};
+    Test_io_context io;
+    auto feed = std::make_shared<WorkerTemplateFeed>();
+    auto cfg = make_cfg(2, io.ctx);
+    cfg.pool_thread_settings = {
+        {0, selected_cpu < 0 ? 0 : (std::uint64_t{1} << selected_cpu)},
+        {1, 0}
+    };
+    cfg.test_pool_thread_started = [&](std::uint32_t index) {
+        observed_priority[index].store(getpriority(PRIO_PROCESS, 0), std::memory_order_relaxed);
+        if (index == 0 && selected_cpu >= 0) {
+            cpu_set_t actual;
+            CPU_ZERO(&actual);
+            observed_affinity.store(
+                pthread_getaffinity_np(pthread_self(), sizeof(actual), &actual) == 0 &&
+                CPU_COUNT(&actual) == 1 && CPU_ISSET(selected_cpu, &actual),
+                std::memory_order_relaxed);
+        }
+        started.fetch_add(1, std::memory_order_release);
+    };
+
+    {
+        PrimeMiningEngine engine{cfg, feed};
+        const bool ready = wait_until(2s, [&] {
+            return started.load(std::memory_order_acquire) == 2;
+        });
+        print_result("Both pool scheduling setups complete", ready);
+        if (parent_priority <= 5)
+            print_result("Pool threads apply their individual priorities",
+                         ready && observed_priority[0].load() == 10 &&
+                         observed_priority[1].load() == 5);
+        else
+            std::cout << "  [SKIP] Pool priority test (inherited nice exceeds 5)\n";
+        if (selected_cpu >= 0)
+            print_result("Explicit affinity applies to the selected pool thread",
+                         ready && observed_affinity.load());
+        else
+            std::cout << "  [SKIP] Pool affinity test (no available CPU below 64)\n";
+    }
+    print_result("Pool priority does not alter the calling thread",
+                 getpriority(PRIO_PROCESS, 0) == parent_priority);
+}
+#endif
 
 void test_one_template_segments_advance()
 {
@@ -644,6 +722,10 @@ int main()
     std::cout << "Running cpu::PrimeMiningEngine pool-thread tests...\n";
 
     test_no_template_lifecycle();
+    test_mismatched_pool_settings_rejected();
+#ifdef __linux__
+    test_pool_thread_scheduling();
+#endif
     test_one_template_segments_advance();
     test_heavy_churn_drives_discards();
     test_candidates_dispatched_accuracy();

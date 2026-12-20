@@ -522,6 +522,9 @@ engine_mode = "engine"   # activates this architecture; omitted defaults to "wor
   IS the pool-thread count under engine mode. Stone 8 may add an explicit
   override knob if operators want pool-size decoupled from stats-shell
   count, but the default makes `count` mean what it always meant.
+* Each pool thread applies its worker's priority and explicit JSON
+  `affinity_mask`. Automatic `hyperthreading` and `efficiency_cores` filtering
+  is not supported by the engine; use OS affinity to select specific cores.
 * The factory `make_segment_allocator_for_engine_mode("engine", ...)` still
   returns the legacy `Per_worker_segment_allocator` (vestigial under engine
   mode — Worker_prime never calls `next_segment_start()`). Stone 8 cleanup

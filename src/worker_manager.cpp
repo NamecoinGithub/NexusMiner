@@ -922,6 +922,14 @@ void Worker_manager::create_workers_locked()
     }
 #endif
 
+#ifdef PRIME_ENABLED
+    struct PrimeWorkerEntry {
+        std::shared_ptr<cpu::Worker_prime> worker;
+        std::uint32_t internal_id;
+        config::Worker_config_cpu cpu_config;
+    };
+    std::vector<PrimeWorkerEntry> prime_workers;
+#endif
     auto internal_id = 0U;
     // Stone 4: ensure a shared template feed exists for this worker batch.
     // Created lazily here (instead of in the constructor) so stop_all_workers
@@ -982,7 +990,11 @@ void Worker_manager::create_workers_locked()
                 if (m_config.get_mining_mode() == config::Mining_mode::PRIME)
                 {
 #ifdef PRIME_ENABLED
-                    m_workers.push_back(std::make_shared<cpu::Worker_prime>(m_io_context, worker_config));
+                    auto worker = std::make_shared<cpu::Worker_prime>(m_io_context, worker_config);
+                    m_workers.push_back(worker);
+                    prime_workers.push_back({
+                        worker, worker_config.m_internal_id,
+                        std::get<config::Worker_config_cpu>(worker_config.m_worker_mode)});
 #else
                     m_logger->error("NexusMiner not built 'WITH_PRIME' -> no worker created!");
 #endif
@@ -1020,22 +1032,7 @@ void Worker_manager::create_workers_locked()
     // on found blocks via EngineSession::internal_id_for_solution).
     if (m_config.get_mining_mode() == config::Mining_mode::PRIME)
     {
-        // Collect (worker, internal_id) pairs for every CPU prime worker.
-        // m_internal_id was assigned to each worker_config above as
-        // creation-order, so the parallel walk over m_workers and
-        // get_worker_config() yields a stable (worker, id) zip.
-        struct PrimeWorkerEntry {
-            std::shared_ptr<cpu::Worker_prime> worker;
-            std::uint32_t internal_id;
-        };
-        std::vector<PrimeWorkerEntry> prime_workers;
         const auto& worker_configs = m_config.get_worker_config();
-        const std::size_t pair_count = std::min(m_workers.size(), worker_configs.size());
-        for (std::size_t i = 0; i < pair_count; ++i) {
-            if (auto wp = std::dynamic_pointer_cast<cpu::Worker_prime>(m_workers[i])) {
-                prime_workers.push_back({wp, worker_configs[i].m_internal_id});
-            }
-        }
         if (!prime_workers.empty())
         {
             // Resolve engine_mode from the FIRST CPU prime worker's config
@@ -1085,6 +1082,19 @@ void Worker_manager::create_workers_locked()
                 // here (guarded above), so this is always >= 1.
                 cfg.pool_threads            =
                     static_cast<std::uint32_t>(prime_workers.size());
+                bool ignores_core_filter = false;
+                for (const auto& entry : prime_workers) {
+                    const auto& cpu_cfg = entry.cpu_config;
+                    cfg.pool_thread_settings.push_back(
+                        {cpu_cfg.m_priority_level, cpu_cfg.m_affinity_mask});
+                    ignores_core_filter |= !cpu_cfg.m_enable_hyperthreading
+                                           || !cpu_cfg.m_enable_efficiency_cores;
+                }
+                if (ignores_core_filter) {
+                    m_logger->warn("[Worker_manager] CPU Prime engine ignores hyperthreading and "
+                                   "efficiency_cores filtering; use an explicit JSON affinity_mask "
+                                   "or OS CPU affinity to select cores");
+                }
                 cfg.io_context              = m_io_context;
 
                 try {
