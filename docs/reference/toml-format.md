@@ -90,12 +90,16 @@ hardware = "cpu"               # "cpu" (default) or "gpu"
 CPU worker settings:
 ```toml
 [cpu]
+engine_mode = "engine"         # Cooperative CPU Prime backend
 threads = 1                    # Threads per worker (default: 1)
 efficiency_cores = true        # Use E-cores on hybrid CPUs (default: true)
 priority = 2                   # Thread priority: 0=low, 1=below_normal, 2=normal, 3=above_normal, 4=high
 hyperthreading = true          # Use hyperthreading/SMT (default: true)
 ```
 
+`engine_mode` applies only to CPU Prime: `"engine"` uses `[workers] count`
+cooperative sieve threads, while `"workers"` selects the legacy backend and
+remains the fallback when omitted. CPU Hash and GPU backends are unaffected.
 `power_limit_percent` and `target_hashrate` are parsed but not enforced by
 the current workers.
 
@@ -151,9 +155,7 @@ ip = "192.168.1.100"      # Remote node IP
 port = 8323
 
 [network]
-local_ip = "0.0.0.0"      # Bind to all interfaces
-                          # For localhost: use 127.0.0.1
-                          # Or use "auto" to select the local bind address
+local_ip = "0.0.0.0"      # Let the OS select the local interface, including for VPNs
 ```
 
 Use a trusted encrypted tunnel for production remote mining. See the

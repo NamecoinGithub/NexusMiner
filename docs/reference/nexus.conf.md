@@ -316,7 +316,8 @@ selects GPU workers unless a later `[workers] hardware` overrides it.
 ### `[cpu] threads`
 **Type:** Integer  
 **Default:** 1  
-**Description:** Number of threads per CPU worker.
+**Description:** Number of threads per CPU worker. For the cooperative CPU
+Prime engine, `[workers] count` sets the sieve pool size instead.
 
 **Recommendations:**
 - **Single-threaded (1):** Best for most CPUs
@@ -326,6 +327,23 @@ selects GPU workers unless a later `[workers] hardware` overrides it.
 ```toml
 [cpu]
 threads = 1
+```
+
+---
+
+### `[cpu] engine_mode`
+**Type:** String
+**Default when omitted:** `"workers"`
+
+For CPU Prime only, `"engine"` selects the cooperative PrimeMiningEngine;
+`"workers"` selects the legacy independent-worker backend. The CPU Prime
+starter profiles explicitly select `"engine"`, with `[workers] count` sieve
+threads. This setting does not select or change a GPU or CPU Hash backend.
+Look for `PrimeMiningEngine wired` in the startup log.
+
+```toml
+[cpu]
+engine_mode = "engine"
 ```
 
 ---
@@ -488,19 +506,19 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 **Description:** Local IP address to bind the miner's outbound socket to.
 
 **Values:**
-- `"127.0.0.1"`: Bind to localhost only — **use this for same-machine node**
-- `"0.0.0.0"`: Bind to all interfaces — **use this for remote or VPN nodes** (default)
+- `"127.0.0.1"`: Restrict the source address to localhost.
+- `"0.0.0.0"`: Let the OS choose the source interface for local, remote, or VPN nodes (default).
 - `"auto"`: Bind to `127.0.0.1` for localhost nodes, otherwise bind to
   `0.0.0.0` and let the OS choose the source address; no internet DNS lookup
   is needed for this choice.
 
-> **Note:** Local starter templates explicitly use `127.0.0.1`. For a remote
-> node, use `0.0.0.0` or `auto` rather than binding to localhost.
+> **Note:** Starter templates explicitly use `0.0.0.0`. Set `[wallet] ip` to
+> the node's address; `local_ip` controls the miner's local source address.
 
 **Example (localhost mining):**
 ```toml
 [network]
-local_ip = "127.0.0.1"   # Same machine as node
+local_ip = "0.0.0.0"     # OS selects the loopback interface for a local node
 ```
 
 **Example (remote/VPN mining):**

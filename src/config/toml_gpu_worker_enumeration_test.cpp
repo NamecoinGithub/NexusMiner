@@ -41,6 +41,50 @@ void test_noise_options(nexusminer::config::TomlConfig& parser,
     check("enable = yes # not a TOML boolean", false);
     check("enable true", false);
 }
+
+void test_release_templates(nexusminer::config::TomlConfig& parser,
+                            const std::shared_ptr<spdlog::logger>& logger)
+{
+    using namespace nexusminer::config;
+    struct Template {
+        const char* path;
+        Worker_mode hardware;
+        Mining_mode channel;
+        const char* engine;
+    };
+    const Template templates[] = {
+        {"example.miner.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/MASTER-REFERENCE.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/cpu-prime-solo.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/cpu-prime-performance.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/cpu-gpu-prime-hybrid.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/ssl-remote-prime.config", Worker_mode::CPU, Mining_mode::PRIME, "engine"},
+        {"configs/cpu-hash-solo.config", Worker_mode::CPU, Mining_mode::HASH, "workers"},
+        {"configs/cpu-gpu-hash-hybrid.config", Worker_mode::GPU, Mining_mode::HASH, nullptr},
+        {"configs/gpu-hash-solo.config", Worker_mode::GPU, Mining_mode::HASH, nullptr},
+        {"configs/gpu-hash-performance.config", Worker_mode::GPU, Mining_mode::HASH, nullptr},
+        {"configs/gpu-prime-solo.config", Worker_mode::GPU, Mining_mode::PRIME, nullptr},
+        {"configs/ssl-remote-hash.config", Worker_mode::GPU, Mining_mode::HASH, nullptr},
+    };
+
+    for (const auto& entry : templates)
+    {
+        Config config{logger};
+        const auto path = std::filesystem::path{NEXUSMINER_SOURCE_DIR} / entry.path;
+        if (!parser.parse_file(path.string(), config) ||
+            config.get_local_ip() != "0.0.0.0" ||
+            config.get_mining_mode() != entry.channel ||
+            config.get_worker_config().empty())
+            throw std::runtime_error(std::string("Invalid release template: ") + entry.path);
+
+        for (const auto& worker : config.get_worker_config())
+        {
+            if (worker.m_mode != entry.hardware ||
+                (entry.engine && std::get<Worker_config_cpu>(worker.m_worker_mode).m_engine_mode != entry.engine))
+                throw std::runtime_error(std::string("Unexpected worker in release template: ") + entry.path);
+        }
+    }
+}
 }
 
 int main()
@@ -79,6 +123,7 @@ int main()
     }
 
     test_noise_options(parser, logger, config_path);
+    test_release_templates(parser, logger);
     std::filesystem::remove(config_path);
     std::cout << "toml_gpu_worker_enumeration_test: passed\n";
     return 0;

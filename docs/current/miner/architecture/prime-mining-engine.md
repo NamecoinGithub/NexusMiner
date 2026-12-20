@@ -1,10 +1,9 @@
 # PrimeMiningEngine — Architecture & Lifecycle (Stones 4–7)
 
 > **Status:** Stone 7 wires the engine into production. `engine_mode = "engine"`
-> in `[cpu]` activates this architecture; `engine_mode = "workers"` (default
-> for at least one release after Stone 7) keeps the legacy per-worker mining
-> path. Both paths coexist; the legacy path is retired in Stone 8 once the
-> engine has soaked.
+> in `[cpu]` activates this architecture. Current CPU Prime templates select
+> it explicitly; `engine_mode = "workers"` remains the fallback when omitted
+> and keeps the legacy per-worker mining path.
 
 ---
 
@@ -82,8 +81,8 @@ three:
                 │   │   ┌──────────┴──────────┐      │     │
                 │   │   │  N pool sieve       │      │     │
                 │   │   │  threads (== TOML   │      │     │
-                │   │   │  [workers] count;   │      │     │
-                │   │   │  auto-cap 32). Each │      │     │
+                │   │   │  [workers] count).  │      │     │
+                │   │   │  Each thread        │      │     │
                 │   │   │  owns its own Sieve.│      │     │
                 │   │   └──────────┬──────────┘      │     │
                 │   │              │ on_found        │     │
@@ -511,14 +510,12 @@ per-thread attribution would defeat the cooperative-cursor design.
 ## 8. Configuration surface (TOML)
 
 ```toml
+[workers]
+count = 8                # cooperative sieve-thread count in engine mode
+
 [cpu]
-threads     = N         # under engine mode this is the cooperative pool
-                        # sieve-thread count (one Sieve per pool thread);
-                        # i.e. count keeps its historic "this many cores
-                        # busy mining" meaning under both modes.
-engine_mode = "engine"   # activates this architecture
-                         # default: "workers" (legacy path; both coexist
-                         # for at least one release after Stone 7)
+threads = 1
+engine_mode = "engine"   # activates this architecture; omitted defaults to "workers"
 ```
 
 * `engine_pool_threads` is **not** a separate TOML knob — `[workers] count`

@@ -17,3 +17,5 @@ add_nexusminer_test(
     LINK_LIBS   config spdlog::spdlog
     INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/inc
 )
+target_compile_definitions(toml_gpu_worker_enumeration_test
+    PRIVATE NEXUSMINER_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

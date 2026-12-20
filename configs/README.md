@@ -51,6 +51,19 @@ build does not establish that it mines correctly.
    Ctrl+C. Check the log for the selected channel and worker, node connection,
    authentication, and work arriving before relying on mining statistics.
 
+CPU Prime templates select `[cpu] engine_mode = "engine"`. The cooperative
+engine uses `[workers] count` sieve threads; look for `PrimeMiningEngine wired`
+in the log. This setting does not affect CPU Hash or GPU mining. To use the
+legacy CPU Prime backend, set it to `"workers"`; existing configs that omit it
+still default to `"workers"`.
+
+The published 1.5.2 archives use the legacy backend by default. To update an
+existing CPU Prime `.config`, add `engine_mode = "engine"` under `[cpu]` and
+set `[network] local_ip = "0.0.0.0"`. The latter lets the OS choose the
+source interface for local, remote, and VPN nodes; keep `[wallet] ip` set to
+the node's actual address. Restrict `local_ip` to `127.0.0.1` only if a
+loopback-only connection is desired.
+
 Do not use `-c` to check a `.config` file: the current check accepts JSON
 only, and a successful check continues into mining rather than exiting.
 If you see an authentication failure, check the full key pair, genesis and

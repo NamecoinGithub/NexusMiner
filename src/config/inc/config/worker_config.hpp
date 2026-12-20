@@ -27,10 +27,8 @@ struct Worker_config_cpu
 	std::uint32_t m_target_hashrate{0};           // 0=max
 
 	// Stone 3: prime-channel mining backend selector.
-	// "workers" (default) — today's N independent single-threaded Worker_prime
-	//                       instances, each with its own Sieve and segment cursor.
-	// "engine"            — reserved for the upcoming PrimeMiningEngine
-	//                       (Option 3).  Currently logs and falls back to "workers".
+	// "workers" (default) — independent Worker_prime instances.
+	// "engine"            — cooperative PrimeMiningEngine.
 	std::string m_engine_mode{"workers"};
 };
 
