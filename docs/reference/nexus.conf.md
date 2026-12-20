@@ -353,8 +353,9 @@ engine_mode = "engine"
 **Default:** `true`  
 **Description:** Controls automatic E-core filtering in the legacy CPU
 workers. Detection uses heuristics and does not guarantee P-core selection.
-The CPU Prime engine ignores this setting; use OS CPU affinity for specific
-cores, or `affinity_mask` in a JSON CPU worker.
+The CPU Prime engine ignores this setting. On Windows and Linux, use OS CPU
+affinity or `affinity_mask` in a JSON CPU worker to select specific cores.
+The miner does not support affinity controls on macOS.
 
 **Example:**
 ```toml
@@ -448,7 +449,8 @@ or target-hashrate fields below. The `.config` GPU parser accepts only `device`.
 **Valid Range:** 0-4  
 **Default:** 2  
 **Description:** Thread priority level, including CPU Prime engine sieve
-threads. Elevated priority may require OS privileges.
+threads on Windows and Linux. Elevated priority may require OS privileges.
+The miner does not support priority control on macOS.
 
 **Levels:**
 - 0: Lowest
@@ -484,8 +486,9 @@ threads. Elevated priority may require OS privileges.
 **Default:** `true`  
 **Description:** Controls automatic SMT filtering in the legacy CPU workers.
 Detection uses heuristics and does not guarantee physical-core selection.
-The CPU Prime engine ignores this setting; use OS CPU affinity for specific
-cores, or `affinity_mask` in a JSON CPU worker.
+The CPU Prime engine ignores this setting. On Windows and Linux, use OS CPU
+affinity or `affinity_mask` in a JSON CPU worker to select specific cores.
+The miner does not support affinity controls on macOS.
 
 **Example:**
 ```json

@@ -95,10 +95,6 @@ PrimeMiningEngine::PrimeMiningEngine(Engine_config cfg,
                        m_pool_chunk_segments);
     }
 
-    // Spawn the consumer first so all members are fully constructed before
-    // it can observe them.
-    m_consumer = std::thread{&PrimeMiningEngine::run_consumer, this};
-
     // Option 2 — per-pool-thread published histogram snapshots.  Each
     // Atomic_snapshot is value-initialised (default Pool_histogram_snapshot
     // has zeroed Prime_histogram arrays) so the stats path can read it
@@ -112,25 +108,72 @@ PrimeMiningEngine::PrimeMiningEngine(Engine_config cfg,
                 m_pool_thread_count);
     }
 
-    // Spawn the pool threads AFTER the consumer is running.  Pool threads must
-    // observe a fully-constructed engine; spawning them last guarantees this.
     m_pool_threads.reserve(m_pool_thread_count);
-    for (std::uint32_t i = 0; i < m_pool_thread_count; ++i)
+    try
     {
-        m_pool_threads.emplace_back(&PrimeMiningEngine::run_pool_thread, this, i);
-    }
+        m_consumer = std::thread{&PrimeMiningEngine::run_consumer, this};
+        if (m_cfg.test_after_thread_launch)
+            m_cfg.test_after_thread_launch(0);
 
-    // Stone 6.5 — periodic stats logger (low-frequency timer thread).  Only
-    // useful when the engine actually drives pool sieving work — in session-
-    // only mode (no io_context, no pool threads) the stats line would be all
-    // zeros and just spam logs.
-    if (m_pool_thread_count > 0)
+        for (std::uint32_t i = 0; i < m_pool_thread_count; ++i)
+        {
+            // Count a launched thread before it can enter or exit, so an
+            // immediate template handoff cannot mistake startup for failure.
+            m_pool_threads_running.fetch_add(1, std::memory_order_relaxed);
+            try
+            {
+                m_pool_threads.emplace_back(&PrimeMiningEngine::run_pool_thread, this, i);
+            }
+            catch (...)
+            {
+                m_pool_threads_running.fetch_sub(1, std::memory_order_relaxed);
+                throw;
+            }
+            if (m_cfg.test_after_thread_launch)
+                m_cfg.test_after_thread_launch(i + 1);
+        }
+
+        if (m_pool_thread_count > 0)
+        {
+            m_stats_logger = std::thread{&PrimeMiningEngine::run_stats_logger, this};
+            if (m_cfg.test_after_thread_launch)
+                m_cfg.test_after_thread_launch(m_pool_thread_count + 1);
+        }
+    }
+    catch (...)
     {
-        m_stats_logger = std::thread{&PrimeMiningEngine::run_stats_logger, this};
+        stop_threads();
+        throw;
     }
 }
 
 PrimeMiningEngine::~PrimeMiningEngine()
+{
+    stop_threads();
+
+    if (m_logger)
+    {
+        m_logger->info("[PrimeMiningEngine] joined "
+                       "(sessions_published={}, allocator_resets={}, "
+                       "same_base_short_circuits={}, segments_processed={}, "
+                       "segments_discarded_epoch_changed={}, "
+                       "segments_skipped_consumed={}, candidates_dispatched={}, "
+                       "chunks_drawn={}, starting_multiples_calls={}, "
+                       "pool_threads_crashed={})",
+                       m_sessions_published.load(std::memory_order_relaxed),
+                       m_allocator_resets.load(std::memory_order_relaxed),
+                       m_same_base_short_circuits.load(std::memory_order_relaxed),
+                       m_segments_processed.load(std::memory_order_relaxed),
+                       m_segments_discarded_epoch_changed.load(std::memory_order_relaxed),
+                       m_segments_skipped_consumed.load(std::memory_order_relaxed),
+                       m_candidates_dispatched.load(std::memory_order_relaxed),
+                       m_chunks_drawn.load(std::memory_order_relaxed),
+                       m_starting_multiples_calls.load(std::memory_order_relaxed),
+                       m_pool_threads_crashed.load(std::memory_order_relaxed));
+    }
+}
+
+void PrimeMiningEngine::stop_threads()
 {
     m_shutdown.store(true, std::memory_order_release);
 
@@ -180,27 +223,6 @@ PrimeMiningEngine::~PrimeMiningEngine()
     if (m_stats_logger.joinable())
     {
         m_stats_logger.join();
-    }
-
-    if (m_logger)
-    {
-        m_logger->info("[PrimeMiningEngine] joined "
-                       "(sessions_published={}, allocator_resets={}, "
-                       "same_base_short_circuits={}, segments_processed={}, "
-                       "segments_discarded_epoch_changed={}, "
-                       "segments_skipped_consumed={}, candidates_dispatched={}, "
-                       "chunks_drawn={}, starting_multiples_calls={}, "
-                       "pool_threads_crashed={})",
-                       m_sessions_published.load(std::memory_order_relaxed),
-                       m_allocator_resets.load(std::memory_order_relaxed),
-                       m_same_base_short_circuits.load(std::memory_order_relaxed),
-                       m_segments_processed.load(std::memory_order_relaxed),
-                       m_segments_discarded_epoch_changed.load(std::memory_order_relaxed),
-                       m_segments_skipped_consumed.load(std::memory_order_relaxed),
-                       m_candidates_dispatched.load(std::memory_order_relaxed),
-                       m_chunks_drawn.load(std::memory_order_relaxed),
-                       m_starting_multiples_calls.load(std::memory_order_relaxed),
-                       m_pool_threads_crashed.load(std::memory_order_relaxed));
     }
 }
 
@@ -568,10 +590,10 @@ void PrimeMiningEngine::run_stats_logger()
 
 void PrimeMiningEngine::run_pool_thread(std::uint32_t pool_index)
 {
-    m_pool_threads_running.fetch_add(1, std::memory_order_relaxed);
-
     try
     {
+        if (m_cfg.test_pool_thread_entering)
+            m_cfg.test_pool_thread_entering(pool_index);
         if (pool_index < m_cfg.pool_thread_settings.size())
         {
             const auto& settings = m_cfg.pool_thread_settings[pool_index];

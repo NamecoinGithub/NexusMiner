@@ -181,6 +181,43 @@ void test_mismatched_pool_settings_rejected()
     print_result("Mismatched pool scheduling settings rejected", rejected);
 }
 
+void test_partial_startup_cleanup()
+{
+    Test_io_context io;
+    auto feed = std::make_shared<WorkerTemplateFeed>();
+    bool all_rethrown = true;
+    for (std::uint32_t fail_after = 0; fail_after <= 3; ++fail_after)
+    {
+        auto cfg = make_cfg(2, io.ctx);
+        std::atomic<std::uint32_t> entered{0};
+        cfg.test_pool_thread_entering = [&](std::uint32_t) {
+            entered.fetch_add(1, std::memory_order_release);
+        };
+        cfg.test_after_thread_launch = [&](std::uint32_t stage) {
+            if (stage == fail_after) {
+                if (stage > 0 && !wait_until(2s, [&] {
+                        return entered.load(std::memory_order_acquire) >=
+                               std::min<std::uint32_t>(stage, 2);
+                    }))
+                    throw std::runtime_error("pool thread did not start");
+                throw std::runtime_error("injected startup failure");
+            }
+        };
+        bool rethrown = false;
+        try {
+            PrimeMiningEngine engine{cfg, feed};
+        } catch (const std::runtime_error& e) {
+            rethrown = std::string(e.what()) == "injected startup failure";
+        }
+        all_rethrown &= rethrown;
+    }
+    print_result("Partial startup joins threads and rethrows at every launch stage",
+                 all_rethrown);
+    PrimeMiningEngine engine{make_cfg(1, io.ctx), feed};
+    print_result("Feed can be reused after startup failures",
+                 engine.pool_threads_running() == 1);
+}
+
 #ifdef __linux__
 void test_pool_thread_scheduling()
 {
@@ -723,6 +760,7 @@ int main()
 
     test_no_template_lifecycle();
     test_mismatched_pool_settings_rejected();
+    test_partial_startup_cleanup();
 #ifdef __linux__
     test_pool_thread_scheduling();
 #endif

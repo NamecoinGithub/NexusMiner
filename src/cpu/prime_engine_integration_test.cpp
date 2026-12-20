@@ -36,6 +36,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -217,10 +218,50 @@ void test_engine_mode_adapter_surface()
     auto feed2 = std::make_shared<WorkerTemplateFeed>();
     auto engine = std::make_shared<PrimeMiningEngine>(make_cfg(1, io.ctx, 3), feed2);
     e.worker->bind_to_engine(engine, 0, 1);
-    // is_running() now reports engine->pool_threads_running() > 0 (not just
-    // the bound flag), so wait briefly for the pool thread to register.
     print_result("engine-mode is_running() == true after bind_to_engine",
-                 wait_until(2s, [&] { return e.worker->is_running(); }));
+                 e.worker->is_running());
+}
+
+void test_engine_starting_and_crashed_worker()
+{
+    Test_io_context io;
+    std::vector<std::unique_ptr<config::Worker_config>> cfgs;
+    auto e = make_engine_mode_worker(io.ctx, 3, cfgs);
+    auto feed = std::make_shared<WorkerTemplateFeed>();
+    std::promise<void> entered;
+    std::promise<void> release;
+    auto released = release.get_future().share();
+    auto cfg = make_cfg(1, io.ctx, 3);
+    cfg.test_pool_thread_entering = [&](std::uint32_t) {
+        entered.set_value();
+        released.wait();
+    };
+    auto engine = std::make_shared<PrimeMiningEngine>(cfg, feed);
+    e.worker->bind_to_engine(engine, 0, 1);
+    const bool waiting = entered.get_future().wait_for(2s) == std::future_status::ready;
+    print_result("Starting pool is available for template handoff",
+                 waiting && e.worker->is_running());
+    feed->publish(make_epoch(make_work_package(0x1c00ffffu, 0xabc)));
+    release.set_value();
+    print_result("Starting pool processes the published template",
+                 wait_until(2s, [&] { return engine->segments_processed() > 0; }));
+
+    auto crash_cfg = make_cfg(1, io.ctx, 4);
+    std::promise<void> crash_release;
+    auto crash_released = crash_release.get_future().share();
+    crash_cfg.test_pool_thread_entering = [&](std::uint32_t) {
+        crash_released.wait();
+        throw std::runtime_error("injected pool failure");
+    };
+    auto crash_engine = std::make_shared<PrimeMiningEngine>(
+        crash_cfg, std::make_shared<WorkerTemplateFeed>());
+    auto crashed = make_engine_mode_worker(io.ctx, 4, cfgs);
+    crashed.worker->bind_to_engine(crash_engine, 0, 1);
+    crash_release.set_value();
+    print_result("Pool crash is reported as not running",
+                 wait_until(2s, [&] {
+                     return crash_engine->pool_threads_crashed() == 1 && !crashed.worker->is_running();
+                 }));
 }
 
 void test_register_worker_null_guard()
@@ -399,6 +440,7 @@ int main()
     std::cout << "Running PrimeMiningEngine integration (Stone 7) tests...\n";
 
     test_engine_mode_adapter_surface();
+    test_engine_starting_and_crashed_worker();
     test_register_worker_null_guard();
     test_register_worker_counts_live();
     test_internal_id_for_solution_is_lowest();

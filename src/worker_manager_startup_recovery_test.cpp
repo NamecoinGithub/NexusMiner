@@ -427,6 +427,8 @@ void test_prime_engine_after_unsupported_worker(const std::shared_ptr<spdlog::lo
                 configured_thread_found = selected_cpu < 0 ||
                     (sched_getaffinity(tid, sizeof(actual), &actual) == 0 &&
                      CPU_COUNT(&actual) == 1 && CPU_ISSET(selected_cpu, &actual));
+                if (configured_thread_found)
+                    break;
             }
             if (!configured_thread_found)
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));

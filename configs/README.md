@@ -57,11 +57,13 @@ in the log. This setting does not affect CPU Hash or GPU mining. To use the
 legacy CPU Prime backend, set it to `"workers"`; existing configs that omit it
 still default to `"workers"`.
 
-The CPU Prime engine applies `priority`, but does not automatically filter
-cores using `efficiency_cores` or `hyperthreading`. Use OS CPU affinity to
-restrict cores; JSON configurations can set a per-worker `affinity_mask`.
-The legacy backend's automatic filtering uses heuristics and does not guarantee
-physical-core or P-core selection. Elevated priority may require OS privileges.
+On Windows and Linux, the CPU Prime engine attempts to apply `priority` and
+per-worker JSON `affinity_mask`; elevated priority may require OS privileges.
+These controls are unsupported by the miner on macOS. The engine does not
+automatically filter cores using `efficiency_cores` or `hyperthreading`. On
+Windows and Linux, OS CPU affinity can restrict cores. The legacy backend's
+automatic filtering uses heuristics and does not guarantee physical-core or
+P-core selection.
 
 The published 1.5.2 archives use the legacy backend by default. To update an
 existing CPU Prime `.config`, add `engine_mode = "engine"` under `[cpu]` and
@@ -69,8 +71,8 @@ set `[network] local_ip = "0.0.0.0"`. The latter lets the OS choose the
 source interface for local, remote, and VPN nodes; keep `[wallet] ip` set to
 the node's actual address. Restrict `local_ip` to `127.0.0.1` only if a
 loopback-only connection is desired.
-The 1.5.2 engine also ignores `priority`; that setting is applied by the
-engine in builds containing this change.
+The 1.5.2 engine also ignores `priority`; builds containing this change attempt
+to apply it on Windows and Linux.
 
 Do not use `-c` to check a `.config` file: the current check accepts JSON
 only, and a successful check continues into mining rather than exiting.

@@ -208,7 +208,9 @@ Under `engine_mode == "engine"` the Worker_prime constructor:
 * **`is_running()`** returns `false` if not yet bound, `false` if the bound
   engine has been destroyed (weak_ptr expired — happens during teardown
   per the engine-before-workers ordering rule below), and otherwise
-  `engine->pool_threads_running() > 0`. The pool-thread check surfaces
+  `engine->pool_threads_running() > 0`. This count includes launched threads
+  still starting, so an immediate template is not rejected before scheduling.
+  The pool-thread check surfaces
   Stone 6's `pool_threads_crashed` counter through the per-worker stats
   display: if every pool sieve thread crashes, the channel goes silent
   and the printer correctly reports "0 workers running" instead of
@@ -522,9 +524,11 @@ engine_mode = "engine"   # activates this architecture; omitted defaults to "wor
   IS the pool-thread count under engine mode. Stone 8 may add an explicit
   override knob if operators want pool-size decoupled from stats-shell
   count, but the default makes `count` mean what it always meant.
-* Each pool thread applies its worker's priority and explicit JSON
-  `affinity_mask`. Automatic `hyperthreading` and `efficiency_cores` filtering
-  is not supported by the engine; use OS affinity to select specific cores.
+* On Windows and Linux each pool thread attempts to apply its worker's priority
+  and explicit JSON `affinity_mask`. Elevated priority may require privileges.
+  The miner does not support these controls on macOS. Automatic
+  `hyperthreading` and `efficiency_cores` filtering is not supported by the
+  engine; on Windows and Linux use OS affinity to select specific cores.
 * The factory `make_segment_allocator_for_engine_mode("engine", ...)` still
   returns the legacy `Per_worker_segment_allocator` (vestigial under engine
   mode — Worker_prime never calls `next_segment_start()`). Stone 8 cleanup

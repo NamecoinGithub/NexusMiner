@@ -100,10 +100,12 @@ hyperthreading = true          # Legacy CPU filtering (default: true); ignored b
 `engine_mode` applies only to CPU Prime: `"engine"` uses `[workers] count`
 cooperative sieve threads, while `"workers"` selects the legacy backend and
 remains the fallback when omitted. CPU Hash and GPU backends are unaffected.
-The engine applies `priority` to each sieve thread (elevated priority may
-require OS privileges), but ignores `efficiency_cores` and `hyperthreading`.
-Use OS CPU affinity to restrict cores. Legacy automatic filtering is heuristic
-and does not guarantee P-core or physical-core selection.
+On Windows and Linux, the engine attempts to apply `priority` to each sieve
+thread; elevated priority may require OS privileges. The miner does not support
+priority or affinity controls on macOS. The engine ignores `efficiency_cores`
+and `hyperthreading`; on Windows and Linux use OS CPU affinity to restrict
+cores. Legacy automatic filtering is heuristic and does not guarantee P-core
+or physical-core selection.
 `power_limit_percent` and `target_hashrate` are parsed but not enforced by
 the current workers.
 

@@ -145,6 +145,10 @@ struct Engine_config
 
     // Called on the pool thread after applying its scheduling settings.
     std::function<void(std::uint32_t)> test_pool_thread_started;
+
+    // Test seams for delayed entry and constructor failure after thread launches.
+    std::function<void(std::uint32_t)> test_pool_thread_entering;
+    std::function<void(std::uint32_t)> test_after_thread_launch;
 };
 
 class PrimeMiningEngine
@@ -161,8 +165,8 @@ public:
     PrimeMiningEngine(Engine_config cfg,
                       std::shared_ptr<WorkerTemplateFeed> feed);
 
-    // Joins the consumer thread cleanly.  Sets shutdown, wakes the feed CV,
-    // joins.  Safe to call on a never-started engine (constructor failed).
+    // Sets shutdown, wakes waiters, and joins all engine threads. Partial
+    // constructor startup is cleaned up before the exception is rethrown.
     ~PrimeMiningEngine();
 
     PrimeMiningEngine(const PrimeMiningEngine&) = delete;
@@ -222,6 +226,7 @@ public:
     {
         return m_candidates_dispatched.load(std::memory_order_relaxed);
     }
+    // Includes launched threads that have not yet entered run_pool_thread().
     std::uint64_t pool_threads_running() const
     {
         return m_pool_threads_running.load(std::memory_order_relaxed);
@@ -339,6 +344,7 @@ public:
                                                     std::chrono::milliseconds timeout);
 
 private:
+    void stop_threads();
     void run_consumer();
     void run_pool_thread(std::uint32_t pool_index);
     static std::uint32_t resolve_pool_thread_count(std::uint32_t configured,
@@ -375,6 +381,7 @@ private:
     std::atomic<std::uint64_t>             m_segments_discarded_epoch_changed{0};
     std::atomic<std::uint64_t>             m_segments_skipped_consumed{0};
     std::atomic<std::uint64_t>             m_candidates_dispatched{0};
+    // Includes launched threads that have not yet entered run_pool_thread().
     std::atomic<std::uint64_t>             m_pool_threads_running{0};
     std::atomic<std::uint64_t>             m_pool_threads_crashed{0};
 
